@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Backtesting Dashboard</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #f4f6f9;
+      color: #333;
+      padding: 2rem;
+    }
+
+    .container {
+      max-width: 860px;
+      margin: 0 auto;
+      background: #fff;
+      border-radius: 8px;
+      padding: 2rem;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+
+    h1 { margin-bottom: 1.5rem; font-size: 1.8rem; color: #1a1a2e; }
+    h2 { margin: 1.5rem 0 1rem; font-size: 1.2rem; color: #1a1a2e; }
+
+    form { display: flex; flex-direction: column; gap: 0.75rem; margin-bottom: 1.5rem; }
+
+    label { font-weight: 600; font-size: 0.9rem; }
+
+    input[type="text"],
+    input[type="date"],
+    select {
+      padding: 0.5rem 0.75rem;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+      font-size: 1rem;
+      width: 100%;
+      background: #fff;
+    }
+
+    input[type="text"]:focus,
+    input[type="date"]:focus,
+    select:focus {
+      outline: none;
+      border-color: #4a6cf7;
+      box-shadow: 0 0 0 2px rgba(74,108,247,0.15);
+    }
+
+    button {
+      padding: 0.65rem 1.5rem;
+      background: #4a6cf7;
+      color: #fff;
+      border: none;
+      border-radius: 4px;
+      font-size: 1rem;
+      cursor: pointer;
+      align-self: flex-start;
+      transition: background 0.2s;
+    }
+    button:hover { background: #3a5ce0; }
+    button:disabled { background: #9ab0f5; cursor: not-allowed; }
+
+    #error-box {
+      background: #fff0f0;
+      border: 1px solid #e57373;
+      color: #c62828;
+      border-radius: 4px;
+      padding: 0.75rem 1rem;
+      margin-bottom: 1rem;
+    }
+
+    #loading { color: #888; font-style: italic; margin-bottom: 1rem; }
+
+    table { width: 100%; border-collapse: collapse; margin-bottom: 1.5rem; }
+    th, td { padding: 0.6rem 1rem; text-align: left; border-bottom: 1px solid #e8e8e8; }
+    th { background: #f0f4ff; font-weight: 600; }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: #fafbff; }
+
+    #chart-container img {
+      width: 100%;
+      border-radius: 6px;
+      border: 1px solid #e0e0e0;
+    }
+
+    .scan-section { margin-top: 2.5rem; border-top: 1px solid #e8e8e8; padding-top: 2rem; }
+
+    .scan-tables { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-top: 1rem; }
+    @media (max-width: 640px) { .scan-tables { grid-template-columns: 1fr; } }
+
+    .scan-table-wrap h3 { font-size: 1rem; margin-bottom: 0.5rem; }
+    .bullish-title { color: #2e7d32; }
+    .bearish-title { color: #c62828; }
+
+    .scan-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    .scan-table th, .scan-table td { padding: 0.45rem 0.6rem; text-align: left; border-bottom: 1px solid #e8e8e8; }
+    .scan-table th { background: #f0f4ff; font-weight: 600; }
+    .scan-table tr:last-child td { border-bottom: none; }
+    .scan-table tr:hover td { background: #fafbff; }
+
+    .badge-bull { background: #e8f5e9; color: #2e7d32; padding: 0.1rem 0.4rem; border-radius: 3px; font-size: 0.78rem; }
+    .badge-bear { background: #ffebee; color: #c62828; padding: 0.1rem 0.4rem; border-radius: 3px; font-size: 0.78rem; }
+
+    #scan-loading { color: #888; font-style: italic; margin-top: 0.75rem; display: none; }
+    #scan-error { background: #fff0f0; border: 1px solid #e57373; color: #c62828; border-radius: 4px; padding: 0.75rem 1rem; margin-top: 0.75rem; display: none; }
+    #scan-results { display: none; }
+
+    .scan-btn {
+      padding: 0.65rem 1.5rem;
+      background: #2e7d32;
+      color: #fff;
+      border: none;
+      border-radius: 4px;
+      font-size: 1rem;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    .scan-btn:hover { background: #1b5e20; }
+    .scan-btn:disabled { background: #81c784; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Backtesting Dashboard</h1>
+
+    <form id="backtest-form">
+      <label for="symbol">Ticker Symbol</label>
+      <input type="text" id="symbol" name="symbol" placeholder="e.g. AAPL" required>
+
+      <label for="start_date">Start Date</label>
+      <input type="date" id="start_date" name="start_date" required>
+
+      <label for="end_date">End Date</label>
+      <input type="date" id="end_date" name="end_date" required>
+
+      <label for="strategy">Strategy</label>
+      <select id="strategy" name="strategy">
+        <option value="sma_crossover">SMA Crossover (50/200)</option>
+        <option value="rsi">RSI (buy &lt;30 / sell &gt;70)</option>
+        <option value="macd">MACD Crossover</option>
+        <option value="bollinger_bands">Bollinger Bands</option>
+        <option value="ichimoku">Ichimoku Cloud (TK Cross)</option>
+        <option value="triple_confirmation">Triple Confirmation (SMA + MACD + RSI)</option>
+      </select>
+
+      <button type="submit" id="submit-btn">Run Backtest</button>
+    </form>
+
+    <div id="error-box" style="display:none;"></div>
+    <div id="loading" style="display:none;">Running backtest, please wait...</div>
+
+    <div id="results" style="display:none;">
+      <h2>Performance Metrics</h2>
+      <table id="metrics-table">
+        <thead>
+          <tr><th>Metric</th><th>Value</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+
+      <h2>Portfolio Value Chart</h2>
+      <div id="chart-container">
+        <img id="chart-img" src="" alt="Portfolio Value Chart">
+      </div>
+    </div>
+  </div>
+
+  <!-- Ichimoku TK Cross Scanner -->
+  <div class="scan-section">
+    <h2>Ichimoku TK Cross Scanner</h2>
+    <p style="font-size:0.9rem;color:#666;margin-bottom:0.75rem;">Scans ~80 large-cap stocks &amp; ETFs for a bullish or bearish TK cross on the daily chart within the last 5 trading days.</p>
+    <button class="scan-btn" id="scan-btn">Scan Market</button>
+    <div id="scan-loading">Scanning ~80 tickers, please wait...</div>
+    <div id="scan-error"></div>
+
+    <div id="scan-results">
+      <div class="scan-tables">
+        <div class="scan-table-wrap">
+          <h3 class="bullish-title">&#x25B2; Bullish TK Cross — Above Cloud</h3>
+          <table class="scan-table">
+            <thead><tr><th>Ticker</th><th>Price</th><th>Cloud Top</th><th>% Above</th><th>Days Ago</th></tr></thead>
+            <tbody id="above-cloud-body"></tbody>
+          </table>
+          <p id="above-cloud-empty" style="color:#888;font-size:0.85rem;margin-top:0.5rem;display:none;">No bullish TK crosses found in the last 5 days.</p>
+        </div>
+        <div class="scan-table-wrap">
+          <h3 class="bearish-title">&#x25BC; Bearish TK Cross — Below Cloud</h3>
+          <table class="scan-table">
+            <thead><tr><th>Ticker</th><th>Price</th><th>Cloud Bot</th><th>% Below</th><th>Days Ago</th></tr></thead>
+            <tbody id="below-cloud-body"></tbody>
+          </table>
+          <p id="below-cloud-empty" style="color:#888;font-size:0.85rem;margin-top:0.5rem;display:none;">No bearish TK crosses found in the last 5 days.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const form        = document.getElementById('backtest-form');
+    const submitBtn   = document.getElementById('submit-btn');
+    const loading     = document.getElementById('loading');
+    const results     = document.getElementById('results');
+    const errorBox    = document.getElementById('error-box');
+    const metricsBody = document.querySelector('#metrics-table tbody');
+    const chartImg    = document.getElementById('chart-img');
+
+    const METRIC_LABELS = {
+      total_returns:      'Total Returns',
+      annualized_returns: 'Annualized Returns',
+      volatility:         'Volatility (Annualized)',
+      sharpe_ratio:       'Sharpe Ratio',
+      total_pnl:          'Total P&L',
+      avg_trade_return:   'Avg Trade Return',
+      win_ratio:          'Win Ratio',
+    };
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+
+      errorBox.style.display  = 'none';
+      results.style.display   = 'none';
+      loading.style.display   = 'block';
+      submitBtn.disabled      = true;
+      submitBtn.textContent   = 'Running...';
+
+      const payload = {
+        symbol:     document.getElementById('symbol').value.trim(),
+        start_date: document.getElementById('start_date').value,
+        end_date:   document.getElementById('end_date').value,
+        strategy:   document.getElementById('strategy').value,
+      };
+
+      try {
+        const response = await fetch('/run', {
+          method:  'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body:    JSON.stringify(payload),
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.error || 'Unknown server error');
+        }
+
+        metricsBody.innerHTML = '';
+        for (const [key, label] of Object.entries(METRIC_LABELS)) {
+          const tr = document.createElement('tr');
+          tr.innerHTML = `<td>${label}</td><td><strong>${data.metrics[key]}</strong></td>`;
+          metricsBody.appendChild(tr);
+        }
+
+        chartImg.src = `data:image/png;base64,${data.chart}`;
+        results.style.display = 'block';
+
+      } catch (err) {
+        errorBox.textContent   = `Error: ${err.message}`;
+        errorBox.style.display = 'block';
+      } finally {
+        loading.style.display = 'none';
+        submitBtn.disabled    = false;
+        submitBtn.textContent = 'Run Backtest';
+      }
+    });
+    // --- Scanner ---
+    const scanBtn         = document.getElementById('scan-btn');
+    const scanLoading     = document.getElementById('scan-loading');
+    const scanError       = document.getElementById('scan-error');
+    const scanResults     = document.getElementById('scan-results');
+    const aboveCloudBody  = document.getElementById('above-cloud-body');
+    const belowCloudBody  = document.getElementById('below-cloud-body');
+    const aboveCloudEmpty = document.getElementById('above-cloud-empty');
+    const belowCloudEmpty = document.getElementById('below-cloud-empty');
+
+    scanBtn.addEventListener('click', async () => {
+      scanError.style.display   = 'none';
+      scanResults.style.display = 'none';
+      scanLoading.style.display = 'block';
+      scanBtn.disabled          = true;
+      scanBtn.textContent       = 'Scanning...';
+
+      try {
+        const response = await fetch('/scan');
+        const data = await response.json();
+
+        if (!response.ok) throw new Error(data.error || 'Scan failed');
+
+        // Above cloud table
+        aboveCloudBody.innerHTML = '';
+        if (data.above_cloud.length === 0) {
+          aboveCloudEmpty.style.display = 'block';
+        } else {
+          aboveCloudEmpty.style.display = 'none';
+          data.above_cloud.forEach(r => {
+            aboveCloudBody.innerHTML += `<tr>
+              <td><strong>${r.ticker}</strong></td>
+              <td>$${r.price}</td>
+              <td>$${r.cloud_top}</td>
+              <td><span class="badge-bull">+${r.pct_above}%</span></td>
+              <td>${r.days_ago === 0 ? 'Today' : r.days_ago + 'd ago'}</td>
+            </tr>`;
+          });
+        }
+
+        // Below cloud table
+        belowCloudBody.innerHTML = '';
+        if (data.below_cloud.length === 0) {
+          belowCloudEmpty.style.display = 'block';
+        } else {
+          belowCloudEmpty.style.display = 'none';
+          data.below_cloud.forEach(r => {
+            belowCloudBody.innerHTML += `<tr>
+              <td><strong>${r.ticker}</strong></td>
+              <td>$${r.price}</td>
+              <td>$${r.cloud_bot}</td>
+              <td><span class="badge-bear">-${r.pct_below}%</span></td>
+              <td>${r.days_ago === 0 ? 'Today' : r.days_ago + 'd ago'}</td>
+            </tr>`;
+          });
+        }
+
+        scanResults.style.display = 'block';
+
+      } catch (err) {
+        scanError.textContent   = `Error: ${err.message}`;
+        scanError.style.display = 'block';
+      } finally {
+        scanLoading.style.display = 'none';
+        scanBtn.disabled          = false;
+        scanBtn.textContent       = 'Scan Market';
+      }
+    });
+  </script>
+</body>
+</html>
